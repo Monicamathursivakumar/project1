@@ -12,6 +12,7 @@ import smtplib
 import uuid
 import shutil
 import re
+import os
 import httpx
 import fitz
 import pytesseract
@@ -64,8 +65,18 @@ if database_url.startswith("postgres://"):
     database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
 elif database_url.startswith("postgresql://"):
     database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
-connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-engine = create_engine(database_url, connect_args=connect_args)
+connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {"connect_timeout": 3}
+engine = create_engine(database_url, connect_args=connect_args, pool_pre_ping=True)
+
+if settings.public_demo_mode and database_url.startswith(("postgresql", "postgres")):
+    try:
+        with engine.connect() as connection:
+            connection.exec_driver_sql("SELECT 1")
+    except Exception:
+        database_url = os.getenv("DEMO_SQLITE_URL", "sqlite:///./vaulttrace.db")
+        engine.dispose()
+        engine = create_engine(database_url, connect_args={"check_same_thread": False}, pool_pre_ping=True)
+
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
